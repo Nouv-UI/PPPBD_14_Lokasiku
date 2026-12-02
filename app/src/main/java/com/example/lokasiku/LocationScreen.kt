@@ -26,6 +26,10 @@ import android.location.Geocoder
 import android.os.Build
 import java.io.IOException
 import java.util.Locale
+import android.os.Looper
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
 
 @SuppressLint("MissingPermission")
 @Composable
@@ -39,6 +43,7 @@ fun LocationScreen(modifier: Modifier = Modifier) {
     var message by remember { mutableStateOf("Tekan tombol di bawah") }
     var currentLocation by remember { mutableStateOf<Location?>(null) }
     var address by remember { mutableStateOf("-") }
+    var isTracking by remember { mutableStateOf(false)}
 // State Codelab 2 dan 3 ditambahkan di sini
 // 3. Launcher runtime permission, diminta sekali saat layar tampil
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -146,6 +151,49 @@ fun getAddress() {
         }.start()
     }
 }
+    // 1. Konfigurasi: prioritas akurasi tinggi, interval 5 detik
+    val locationRequest = remember {
+        LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5000L)
+            .setMinUpdateIntervalMillis(2000L)
+            .build()
+    }
+// 2. Callback yang menerima setiap lokasi baru
+    val locationCallback = remember {
+        object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                val location = result.lastLocation ?: return
+// Cukup ubah state Koordinat, UI otomatis diperbarui
+                currentLocation = location
+                message = "Update lokasi diterima"
+
+            }
+        }
+    }
+    // 3. Mulai menerima update lokasi
+    fun startLocationUpdates() {
+        if (!hasPermission()) {
+            message = "Izin lokasi belum diberikan"
+            return
+        }
+        fusedLocationClient.requestLocationUpdates(
+            locationRequest, locationCallback, Looper.getMainLooper()
+        )
+        isTracking = true
+        message = "Pelacakan dimulai"
+    }
+    // 4. Menghentikan update lokasi
+    fun stopLocationUpdates() {
+        fusedLocationClient.removeLocationUpdates(locationCallback)
+        isTracking = false
+        message = "Pelacakan dihentikan"
+    }
+// 5. Hentikan update saat LocationScreen tidak tampil lagi
+    DisposableEffect(Unit) {
+        onDispose {
+            fusedLocationClient.removeLocationUpdates(locationCallback)
+        }
+    }
+
 
 // 8. Tampilan
     Column(
@@ -178,6 +226,19 @@ fun getAddress() {
             Text("Tampilkan Alamat")
         }
 // Komponen Codelab 3 ditambahkan di sini
+        Button(
+            onClick = {
+                if (isTracking) stopLocationUpdates()
+                else startLocationUpdates()
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isTracking) Color(0xFFD32F2F)
+                else MaterialTheme.colorScheme.primary
+            )
+        ) {
+            Text(if (isTracking) "Hentikan Pelacakan" else "Mulai Pelacakan")
+        }
 // Komponen Codelab 2 dan 3 ditambahkan di sini
     }
 }
