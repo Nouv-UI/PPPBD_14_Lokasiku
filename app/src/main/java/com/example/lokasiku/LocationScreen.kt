@@ -21,6 +21,11 @@ import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import android.location.Address
+import android.location.Geocoder
+import android.os.Build
+import java.io.IOException
+import java.util.Locale
 
 @SuppressLint("MissingPermission")
 @Composable
@@ -33,6 +38,7 @@ fun LocationScreen(modifier: Modifier = Modifier) {
 // 2. State yang ditampilkan di UI
     var message by remember { mutableStateOf("Tekan tombol di bawah") }
     var currentLocation by remember { mutableStateOf<Location?>(null) }
+    var address by remember { mutableStateOf("-") }
 // State Codelab 2 dan 3 ditambahkan di sini
 // 3. Launcher runtime permission, diminta sekali saat layar tampil
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -90,6 +96,57 @@ fun LocationScreen(modifier: Modifier = Modifier) {
             .addOnFailureListener { e -> message = "Gagal: ${e.message}" }
     }
 // Fungsi Codelab 2 dan 3 ditambahkan di sini
+// Menampilkan hasil Geocoder (dijalankan di main thread)
+fun showAddress(result: Address?) {
+    address = result?.getAddressLine(0) ?: "-"
+    message = if (result != null) "Alamat ditemukan"
+    else "Alamat tidak ditemukan"
+}
+// Mengubah koordinat menjadi alamat dengan Geocoder
+fun getAddress() {
+    val location = currentLocation
+    if (location == null) {
+        message = "Ambil lokasi terlebih dahulu"
+        return
+    }
+    if (!Geocoder.isPresent()) {
+        message = "Geocoder tidak tersedia"
+        return
+    }
+    message = "Mencari alamat..."
+    val geocoder = Geocoder(context, Locale.forLanguageTag("id-ID"))
+    val mainExecutor = ContextCompat.getMainExecutor(context)
+    val lat = location.latitude
+    val lng = location.longitude
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+// Android 13+ : API asynchronous dengan listener
+        val listener = object : Geocoder.GeocodeListener {
+            override fun onGeocode(addresses: MutableList<Address>) {
+                val first = addresses.firstOrNull()
+                mainExecutor.execute { showAddress(first) }
+
+            }
+            override fun onError(errorMessage: String?) {
+                mainExecutor.execute { showAddress(null) }
+            }
+        }
+        geocoder.getFromLocation(lat, lng, 1, listener)
+    } else {
+// Android 12 ke bawah : API synchronous di Thread terpisah
+        Thread {
+            val result = try {
+                @Suppress("DEPRECATION")
+
+                geocoder.getFromLocation(lat, lng, 1)?.firstOrNull()
+
+            } catch (e: IOException) {
+                null
+            }
+            mainExecutor.execute { showAddress(result) }
+        }.start()
+    }
+}
+
 // 8. Tampilan
     Column(
         modifier = modifier
@@ -113,6 +170,14 @@ fun LocationScreen(modifier: Modifier = Modifier) {
         ) {
             Text("Ambil Lokasi Terakhir")
         }
+        InfoCard(title = "Alamat", content = address)
+        OutlinedButton(
+            onClick = { getAddress() },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Tampilkan Alamat")
+        }
+// Komponen Codelab 3 ditambahkan di sini
 // Komponen Codelab 2 dan 3 ditambahkan di sini
     }
 }
